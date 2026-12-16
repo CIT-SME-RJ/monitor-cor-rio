@@ -97,9 +97,25 @@ Feita uma única vez por um administrador do tenant.
    redirecionamento. Anote o ID do aplicativo (cliente) e o ID do diretório
    (locatário). Em Aplicativos empresariais, anote a ID do objeto do mesmo app.
 3. **Credencial federada.** No registro: Certificados e segredos → Credenciais
-   federadas → Adicionar → *GitHub Actions deploying Azure resources*;
-   organização `CIT-SME-RJ`, repositório `monitor-cor-rio`, entidade **Branch**,
-   branch `main`.
+   federadas → Adicionar → cenário **Outro emissor**, com:
+   - Emissor: `https://token.actions.githubusercontent.com`
+   - Identificador do assunto:
+     `repo:CIT-SME-RJ@288094051/monitor-cor-rio@1499495384:ref:refs/heads/main`
+   - Público: `api://AzureADTokenExchange`
+
+   **Não use o modelo "GitHub Actions deploying Azure resources".** Este
+   repositório usa o formato *imutável* de subject OIDC do GitHub, que inclui
+   os IDs numéricos da organização e do repositório. O modelo do Entra gera o
+   formato antigo (`repo:CIT-SME-RJ/monitor-cor-rio:...`), e o token é recusado
+   com `invalid_client` (`AADSTS70021` ou `AADSTS700213`). O prefixo correto pode ser consultado com:
+
+   ```powershell
+   & 'C:\Program Files\GitHub CLI\gh.exe' api repos/CIT-SME-RJ/monitor-cor-rio/actions/oidc/customization/sub
+   ```
+
+   O formato imutável também protege contra reaproveitamento de nome: se o
+   repositório for apagado e recriado com o mesmo nome, os IDs mudam e o novo
+   repositório não herda o acesso.
 4. **Não** conceda `Mail.Send` em Permissões de API: daria acesso a todas as
    caixas do tenant. A permissão vem do passo 5, restrita à caixa remetente.
 5. **Permissão restrita (PowerShell do Exchange Online):**
@@ -124,8 +140,20 @@ Feita uma única vez por um administrador do tenant.
    Test-ServicePrincipalAuthorization -Identity <CLIENT_ID> -Resource alertas-cor@dominio
    ```
 
-Se o repositório ou a branch mudarem de nome, a credencial federada precisa ser
-atualizada; senão o Entra ID recusa o token e o envio falha (`AADSTS70021`).
+Se o repositório for recriado ou a branch mudar de nome, a credencial federada
+precisa ser atualizada; senão o Entra ID recusa o token e o envio falha.
+
+### Diagnóstico de falhas de envio
+
+O log da execução (aba Actions) mostra só códigos de erro, nunca e-mails ou tokens:
+
+| Mensagem no log | Causa provável |
+|---|---|
+| `token do Entra ID: HTTP 401 invalid_client AADSTS70021` (ou `AADSTS700213`) | Identificador do assunto da credencial federada não bate com o do GitHub (ver passo 3). |
+| `token do Entra ID: HTTP 400 ... AADSTS700016` | `MS_CLIENT_ID` errado ou aplicativo em outro tenant. |
+| `token do Entra ID: HTTP 400 ... AADSTS90002` | `MS_TENANT_ID` errado. |
+| `envio pelo Graph: HTTP 403 ErrorAccessDenied` | Permissão do Exchange ausente, ainda não propagada (30 min a 2 h) ou escopo com endereço diferente de `EMAIL_REMETENTE`. |
+| `token OIDC do GitHub indisponível` | Workflow sem `permissions: id-token: write`, ou execução fora do GitHub Actions. |
 
 ### Limitações do GitHub Actions
 

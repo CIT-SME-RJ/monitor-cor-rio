@@ -209,6 +209,25 @@ class TestEnvio(unittest.TestCase):
         self.assertIn("HTTP 403 ErrorAccessDenied", str(ctx.exception))
         self.assertNotIn("example.org", str(ctx.exception))
 
+    def test_erro_do_entra_mostra_codigo_aadsts_sem_descricao(self):
+        corpo = json.dumps(
+            {
+                "error": "invalid_client",
+                "error_description": "AADSTS700213: No matching federated identity record ... subject repo:x",
+                "error_codes": [700213],
+            }
+        ).encode()
+
+        def urlopen_falso(req, timeout):
+            if "token.actions" in req.full_url:
+                return _RespostaFalsa(b'{"value": "jwt-do-github"}')
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(corpo))
+
+        enviador = EnviadorGraph(self.graph, tamanho_lote=50, env=self.env_actions)
+        with mock.patch("urllib.request.urlopen", urlopen_falso), self.assertRaises(ErroEnvio) as ctx:
+            enviador(("a@example.org",), "Assunto", "Corpo")
+        self.assertEqual(str(ctx.exception), "token do Entra ID: HTTP 401 invalid_client AADSTS700213")
+
 
 class TestExecucao(unittest.TestCase):
     """Fluxo completo com fontes e envio simulados."""

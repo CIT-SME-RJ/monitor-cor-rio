@@ -38,21 +38,39 @@ def lotes(itens: tuple[str, ...], tamanho: int) -> list[tuple[str, ...]]:
     return [itens[i : i + tamanho] for i in range(0, len(itens), tamanho)]
 
 
+def _codigo_erro(erro: urllib.error.HTTPError) -> str:
+    """Extrai só códigos de erro da resposta, nunca as mensagens descritivas.
+
+    As mensagens podem citar endereços de e-mail. Os códigos são seguros e
+    bastam para o diagnóstico:
+    - Graph: {"error": {"code": "ErrorAccessDenied", ...}}
+    - Entra ID: {"error": "invalid_client", "error_codes": [700213], ...}
+      O número vira "AADSTS700213", que é como a Microsoft documenta o erro.
+    """
+    try:
+        corpo = json.loads(erro.read().decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, OSError):
+        return ""
+    if not isinstance(corpo, dict):
+        return ""
+    detalhe = corpo.get("error")
+    if isinstance(detalhe, dict):
+        codigo = detalhe.get("code")
+        codigo = codigo if isinstance(codigo, str) else ""
+    else:
+        codigo = detalhe if isinstance(detalhe, str) else ""
+    # Aceita só inteiros; qualquer outra coisa é descartada.
+    numeros = [n for n in corpo.get("error_codes") or [] if isinstance(n, int) and not isinstance(n, bool)]
+    partes = [codigo] + [f"AADSTS{n}" for n in numeros[:3]]
+    return " ".join(p for p in partes if p)
+
+
 def _executar(requisicao: urllib.request.Request, etapa: str) -> dict:
     try:
         with urllib.request.urlopen(requisicao, timeout=TIMEOUT_SEGUNDOS) as resposta:
             conteudo = resposta.read()
     except urllib.error.HTTPError as erro:
-        # Registra só o código de erro do serviço: a mensagem detalhada pode
-        # citar endereços de e-mail.
-        codigo = ""
-        try:
-            corpo = json.loads(erro.read().decode("utf-8"))
-            detalhe = corpo.get("error")
-            codigo = detalhe.get("code", "") if isinstance(detalhe, dict) else str(detalhe or "")
-        except (ValueError, AttributeError):
-            pass
-        raise ErroEnvio(f"{etapa}: HTTP {erro.code} {codigo}".strip()) from None
+        raise ErroEnvio(f"{etapa}: HTTP {erro.code} {_codigo_erro(erro)}".strip()) from None
     except (urllib.error.URLError, TimeoutError, OSError) as erro:
         raise ErroEnvio(f"{etapa}: falha de conexão ({type(erro).__name__})") from None
     if not conteudo:
