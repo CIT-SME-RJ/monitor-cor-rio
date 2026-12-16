@@ -1,0 +1,95 @@
+"""Detecção de mudanças e redação das mensagens."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from .fontes import Estagio, NivelCalor
+
+# O Brasil não adota horário de verão desde 2019; um fuso fixo evita depender
+# do pacote tzdata, que não vem instalado no Python para Windows.
+FUSO_RIO = timezone(timedelta(hours=-3), "BRT")
+
+LINK_ESTAGIOS = "https://cor.rio/estagios-operacionais-da-cidade/"
+LINK_COR = "https://cor.rio/"
+
+
+@dataclass(frozen=True)
+class Mudanca:
+    tipo: str  # "estagio" ou "calor"
+    anterior: int
+    atual: int
+    momento: str | None  # horário informado pela fonte, em ISO 8601
+    mensagem: str = ""
+
+    @property
+    def subiu(self) -> bool:
+        return self.atual > self.anterior
+
+
+def detectar(estado: dict, estagio: Estagio, calor: NivelCalor) -> list[Mudanca]:
+    """Compara os valores atuais com os do estado salvo.
+
+    Sem estado anterior (primeira execução) não há mudança a anunciar.
+    """
+    mudancas: list[Mudanca] = []
+    anterior_estagio = estado.get("estagio", {}).get("numero")
+    if anterior_estagio is not None and anterior_estagio != estagio.numero:
+        mudancas.append(
+            Mudanca("estagio", anterior_estagio, estagio.numero, estagio.inicio, estagio.mensagem)
+        )
+    anterior_calor = estado.get("calor", {}).get("nivel")
+    if anterior_calor is not None and anterior_calor != calor.nivel:
+        mudancas.append(Mudanca("calor", anterior_calor, calor.nivel, calor.atualizado_em))
+    return mudancas
+
+
+def formatar_horario(iso: str | None) -> str:
+    """Converte ISO 8601 (UTC) para 'dd/mm/aaaa às HHhMM' no horário do Rio."""
+    if not iso:
+        return ""
+    try:
+        momento = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    if momento.tzinfo is None:
+        momento = momento.replace(tzinfo=timezone.utc)
+    return momento.astimezone(FUSO_RIO).strftime("%d/%m/%Y às %Hh%M")
+
+
+def _linha(m: Mudanca) -> str:
+    verbo = "subiu" if m.subiu else "baixou"
+    horario = formatar_horario(m.momento)
+    quando = f" ({horario})" if horario else ""
+    if m.tipo == "estagio":
+        texto = f"O Rio {verbo} do Estágio {m.anterior} para o Estágio {m.atual}{quando}."
+        if m.mensagem:
+            texto += f"\nMensagem do COR: {m.mensagem}"
+        return texto
+    return f"O nível de calor {verbo} de {m.anterior} para {m.atual}{quando}."
+
+
+def montar_email(mudancas: list[Mudanca]) -> tuple[str, str]:
+    """Devolve (assunto, corpo em texto simples)."""
+    partes = []
+    for m in mudancas:
+        if m.tipo == "estagio":
+            partes.append(f"Estágio {m.atual}")
+        else:
+            partes.append(f"Calor {m.atual}")
+    alta = any(m.subiu for m in mudancas)
+    assunto = ("⚠️ " if alta else "") + "Rio: " + " | ".join(partes)
+
+    corpo = "\n\n".join(_linha(m) for m in mudancas)
+    corpo += (
+        "\n\n"
+        f"Situação atual e orientações: {LINK_COR}\n"
+        f"O que significa cada estágio: {LINK_ESTAGIOS}\n"
+        "\n--\n"
+        "Aviso automático gerado a partir dos dados públicos do Centro de\n"
+        "Operações Rio (COR). A fonte oficial é o site do COR: em caso de\n"
+        "divergência, vale o que está publicado lá.\n"
+        "Para deixar de receber, responda a este e-mail pedindo a remoção."
+    )
+    return assunto, corpo

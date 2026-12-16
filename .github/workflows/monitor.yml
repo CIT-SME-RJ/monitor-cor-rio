@@ -1,0 +1,57 @@
+name: Monitor COR Rio
+
+on:
+  schedule:
+    # A cada 5 minutos. O GitHub pode atrasar execuções agendadas em horários
+    # de pico; o atraso típico é de alguns minutos.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      teste_envio:
+        description: "Só enviar um e-mail de teste ao administrador"
+        type: boolean
+        default: false
+
+# Precisa de escrita apenas para gravar estado/estado.json no repositório.
+permissions:
+  contents: write
+
+# Evita duas execuções simultâneas disputando o arquivo de estado.
+concurrency:
+  group: monitor-cor
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # O Python 3.12 já vem na imagem ubuntu-24.04 e o monitor só usa a
+      # biblioteca padrão, então não há instalação de dependências.
+      - name: Verificar estágio e nível de calor
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORTA: ${{ secrets.SMTP_PORTA }}
+          SMTP_USUARIO: ${{ secrets.SMTP_USUARIO }}
+          SMTP_SENHA: ${{ secrets.SMTP_SENHA }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_DESTINATARIOS: ${{ secrets.EMAIL_DESTINATARIOS }}
+          EMAIL_ADMIN: ${{ secrets.EMAIL_ADMIN }}
+        run: |
+          if [ "${{ inputs.teste_envio }}" = "true" ]; then
+            python3 -m monitor_cor --teste-envio
+          else
+            python3 -m monitor_cor
+          fi
+
+      - name: Gravar estado, se mudou
+        run: |
+          if [ -n "$(git status --porcelain estado/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add estado/estado.json
+            git commit -m "chore: atualiza estado do monitor"
+            git push
+          fi

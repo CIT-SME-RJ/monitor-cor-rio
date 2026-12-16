@@ -1,0 +1,3 @@
+# O workflow roda em Linux e grava estado.json com LF; manter LF em tudo
+# evita diffs falsos ao editar no Windows.
+* text=auto eol=lf
