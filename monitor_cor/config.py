@@ -1,7 +1,9 @@
 """Leitura da configuração a partir de variáveis de ambiente.
 
 No GitHub Actions, todas vêm de Secrets do repositório. Nenhum valor real
-(senha, lista de e-mails) deve ficar no código ou em arquivos versionados.
+(identificadores do tenant, lista de e-mails) deve ficar no código ou em
+arquivos versionados. Não há senha: a autenticação no Microsoft Graph usa a
+credencial federada do próprio GitHub Actions (ver envio.py).
 """
 
 from __future__ import annotations
@@ -14,6 +16,9 @@ from pathlib import Path
 # Allowlist simples de formato de e-mail; não pretende cobrir toda a RFC 5322,
 # só barrar erros de digitação e entradas que não sejam endereços.
 _PADRAO_EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+# IDs do Entra (tenant e aplicativo) são GUIDs. Validar o formato também
+# impede que um valor malformado altere a URL do endpoint de token.
+_PADRAO_GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 
 
 class ConfigInvalida(Exception):
@@ -21,17 +26,15 @@ class ConfigInvalida(Exception):
 
 
 @dataclass(frozen=True)
-class ConfigSmtp:
-    host: str
-    porta: int
-    usuario: str
-    senha: str
-    remetente: str
+class ConfigGraph:
+    tenant_id: str
+    client_id: str
+    remetente: str  # caixa compartilhada de onde os alertas saem
 
 
 @dataclass(frozen=True)
 class Config:
-    smtp: ConfigSmtp | None  # None apenas em modo teste
+    graph: ConfigGraph | None  # None apenas em modo teste
     destinatarios: tuple[str, ...]
     email_admin: str | None
     modo_teste: bool
@@ -57,6 +60,13 @@ def _lista_emails(bruto: str, nome_variavel: str) -> tuple[str, ...]:
     return tuple(unicos)
 
 
+def _guid(env: dict[str, str], nome: str) -> str:
+    valor = env.get(nome, "").strip()
+    if not _PADRAO_GUID.match(valor):
+        raise ConfigInvalida(f"{nome} deve ser um GUID (ex.: 00000000-0000-0000-0000-000000000000)")
+    return valor
+
+
 def carregar_config(env: dict[str, str] | None = None) -> Config:
     env = dict(os.environ) if env is None else env
     modo_teste = env.get("MODO_TESTE", "").strip() == "1"
@@ -66,26 +76,21 @@ def carregar_config(env: dict[str, str] | None = None) -> Config:
     if len(admin) > 1:
         raise ConfigInvalida("EMAIL_ADMIN deve ter um único endereço")
 
-    smtp = None
-    obrigatorias = ("SMTP_HOST", "SMTP_USUARIO", "SMTP_SENHA", "EMAIL_REMETENTE")
+    graph = None
     if not modo_teste:
-        faltando = [v for v in obrigatorias if not env.get(v, "").strip()]
+        faltando = [
+            v for v in ("MS_TENANT_ID", "MS_CLIENT_ID", "EMAIL_REMETENTE") if not env.get(v, "").strip()
+        ]
         if faltando:
             raise ConfigInvalida("variáveis ausentes: " + ", ".join(faltando))
         if not destinatarios:
             raise ConfigInvalida("EMAIL_DESTINATARIOS está vazio")
-        try:
-            porta = int(env.get("SMTP_PORTA", "587"))
-        except ValueError as erro:
-            raise ConfigInvalida("SMTP_PORTA deve ser um número") from erro
-        if porta not in (465, 587):
-            raise ConfigInvalida("SMTP_PORTA deve ser 465 (SSL) ou 587 (STARTTLS)")
         remetente = _lista_emails(env["EMAIL_REMETENTE"], "EMAIL_REMETENTE")
-        smtp = ConfigSmtp(
-            host=env["SMTP_HOST"].strip(),
-            porta=porta,
-            usuario=env["SMTP_USUARIO"].strip(),
-            senha=env["SMTP_SENHA"],
+        if len(remetente) != 1:
+            raise ConfigInvalida("EMAIL_REMETENTE deve ter um único endereço")
+        graph = ConfigGraph(
+            tenant_id=_guid(env, "MS_TENANT_ID"),
+            client_id=_guid(env, "MS_CLIENT_ID"),
             remetente=remetente[0],
         )
 
@@ -97,7 +102,7 @@ def carregar_config(env: dict[str, str] | None = None) -> Config:
         raise ConfigInvalida("TAMANHO_LOTE deve ficar entre 1 e 100")
 
     return Config(
-        smtp=smtp,
+        graph=graph,
         destinatarios=destinatarios,
         email_admin=admin[0] if admin else None,
         modo_teste=modo_teste,

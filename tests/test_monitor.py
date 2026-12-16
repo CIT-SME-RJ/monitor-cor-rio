@@ -5,14 +5,18 @@ Todos os endereços usados aqui são fictícios (domínio reservado example.org)
 
 from __future__ import annotations
 
+import io
+import json
 import tempfile
 import unittest
+import urllib.error
+import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 from monitor_cor.__main__ import FALHAS_ANTES_DE_AVISAR, executar
-from monitor_cor.config import ConfigInvalida, carregar_config
-from monitor_cor.envio import _mensagem, lotes
-from monitor_cor.config import ConfigSmtp
+from monitor_cor.config import ConfigGraph, ConfigInvalida, carregar_config
+from monitor_cor.envio import EnviadorGraph, ErroEnvio, lotes, montar_payload
 from monitor_cor.estado import ler_estado, salvar_estado
 from monitor_cor.fontes import (
     Estagio,
@@ -93,17 +97,16 @@ class TestMudancas(unittest.TestCase):
 
 class TestConfig(unittest.TestCase):
     base = {
-        "SMTP_HOST": "smtp.example.org",
-        "SMTP_USUARIO": "monitor@example.org",
-        "SMTP_SENHA": "senha-ficticia",
-        "EMAIL_REMETENTE": "monitor@example.org",
+        "MS_TENANT_ID": "11111111-2222-3333-4444-555555555555",
+        "MS_CLIENT_ID": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "EMAIL_REMETENTE": "alertas@example.org",
         "EMAIL_DESTINATARIOS": "a@example.org; b@example.org\nA@example.org",
     }
 
     def test_config_completa_remove_duplicados(self):
         c = carregar_config(dict(self.base))
         self.assertEqual(c.destinatarios, ("a@example.org", "b@example.org"))
-        self.assertEqual(c.smtp.porta, 587)
+        self.assertEqual(c.graph.remetente, "alertas@example.org")
 
     def test_email_invalido_nao_vaza_no_erro(self):
         env = {**self.base, "EMAIL_DESTINATARIOS": "fulano-sem-arroba.example.org"}
@@ -112,29 +115,99 @@ class TestConfig(unittest.TestCase):
         self.assertNotIn("fulano", str(ctx.exception))
 
     def test_variavel_ausente(self):
-        env = {k: v for k, v in self.base.items() if k != "SMTP_SENHA"}
+        env = {k: v for k, v in self.base.items() if k != "MS_CLIENT_ID"}
         with self.assertRaises(ConfigInvalida):
             carregar_config(env)
 
-    def test_porta_invalida(self):
-        with self.assertRaises(ConfigInvalida):
-            carregar_config({**self.base, "SMTP_PORTA": "25"})
+    def test_guid_invalido_rejeitado(self):
+        # Também impede que um valor malformado altere a URL do endpoint de token.
+        for valor in ("nao-e-guid", "11111111-2222-3333-4444-555555555555/../x"):
+            with self.subTest(valor=valor), self.assertRaises(ConfigInvalida):
+                carregar_config({**self.base, "MS_TENANT_ID": valor})
 
-    def test_modo_teste_dispensa_smtp(self):
+    def test_um_unico_remetente(self):
+        with self.assertRaises(ConfigInvalida):
+            carregar_config({**self.base, "EMAIL_REMETENTE": "a@example.org,b@example.org"})
+
+    def test_modo_teste_dispensa_graph(self):
         c = carregar_config({"MODO_TESTE": "1"})
-        self.assertIsNone(c.smtp)
+        self.assertIsNone(c.graph)
+
+
+class _RespostaFalsa(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
 
 
 class TestEnvio(unittest.TestCase):
+    graph = ConfigGraph(
+        "11111111-2222-3333-4444-555555555555", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "alertas@example.org"
+    )
+    env_actions = {
+        "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.actions.example/oidc?api-version=2.0",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "token-runner-ficticio",
+    }
+
     def test_lotes(self):
         itens = tuple(f"p{i}@example.org" for i in range(5))
         self.assertEqual([len(l) for l in lotes(itens, 2)], [2, 2, 1])
 
-    def test_destinatarios_nao_aparecem_nos_cabecalhos(self):
-        smtp = ConfigSmtp("smtp.example.org", 587, "u", "s", "monitor@example.org")
-        msg = _mensagem(smtp, "Assunto", "Corpo")
-        self.assertEqual(msg["To"], "monitor@example.org")
-        self.assertIsNone(msg["Bcc"])
+    def test_destinatarios_so_em_copia_oculta(self):
+        p = montar_payload("alertas@example.org", ("a@example.org", "b@example.org"), "Assunto", "Corpo")
+        msg = p["message"]
+        self.assertEqual(msg["toRecipients"], [{"emailAddress": {"address": "alertas@example.org"}}])
+        self.assertEqual([r["emailAddress"]["address"] for r in msg["bccRecipients"]], ["a@example.org", "b@example.org"])
+        self.assertTrue(p["saveToSentItems"])
+
+    def test_fluxo_oidc_token_e_envio_em_lotes(self):
+        chamadas = []
+
+        def urlopen_falso(req, timeout):
+            chamadas.append(req)
+            if "token.actions" in req.full_url:
+                return _RespostaFalsa(b'{"value": "jwt-do-github"}')
+            if "login.microsoftonline.com" in req.full_url:
+                return _RespostaFalsa(b'{"access_token": "token-graph"}')
+            return _RespostaFalsa(b"")  # sendMail responde 202 sem corpo
+
+        enviador = EnviadorGraph(self.graph, tamanho_lote=2, env=self.env_actions)
+        destinatarios = tuple(f"p{i}@example.org" for i in range(3))
+        with mock.patch("urllib.request.urlopen", urlopen_falso):
+            enviador(destinatarios, "Assunto", "Corpo")
+
+        urls = [c.full_url for c in chamadas]
+        self.assertIn("audience=api%3A%2F%2FAzureADTokenExchange", urls[0])
+        self.assertTrue(urls[1].startswith("https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/"))
+        form = urllib.parse.parse_qs(chamadas[1].data.decode())
+        self.assertEqual(form["client_assertion"], ["jwt-do-github"])
+        self.assertEqual(form["grant_type"], ["client_credentials"])
+        # Token obtido uma vez; dois lotes de envio (2 + 1 destinatários).
+        envios = chamadas[2:]
+        self.assertEqual(len(envios), 2)
+        self.assertEqual(envios[0].full_url, "https://graph.microsoft.com/v1.0/users/alertas@example.org/sendMail")
+        self.assertEqual(envios[0].get_header("Authorization"), "Bearer token-graph")
+        self.assertEqual(len(json.loads(envios[1].data)["message"]["bccRecipients"]), 1)
+
+    def test_fora_do_actions_falha_com_mensagem_clara(self):
+        enviador = EnviadorGraph(self.graph, tamanho_lote=50, env={})
+        with self.assertRaises(ErroEnvio) as ctx:
+            enviador(("a@example.org",), "Assunto", "Corpo")
+        self.assertIn("id-token: write", str(ctx.exception))
+
+    def test_erro_http_nao_vaza_detalhes(self):
+        corpo = json.dumps({"error": {"code": "ErrorAccessDenied", "message": "a@example.org sem acesso"}}).encode()
+
+        def urlopen_falso(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(corpo))
+
+        enviador = EnviadorGraph(self.graph, tamanho_lote=50, env=self.env_actions)
+        with mock.patch("urllib.request.urlopen", urlopen_falso), self.assertRaises(ErroEnvio) as ctx:
+            enviador(("a@example.org",), "Assunto", "Corpo")
+        self.assertIn("HTTP 403 ErrorAccessDenied", str(ctx.exception))
+        self.assertNotIn("example.org", str(ctx.exception))
 
 
 class TestExecucao(unittest.TestCase):
@@ -178,7 +251,7 @@ class TestExecucao(unittest.TestCase):
         self.rodar()
 
         def enviar_com_erro(*_):
-            raise OSError("SMTP fora do ar")
+            raise OSError("envio fora do ar")
 
         self.enviar = enviar_com_erro
         with self.assertRaises(OSError):

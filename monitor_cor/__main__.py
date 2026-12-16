@@ -43,13 +43,8 @@ def _criar_enviador(config: Config) -> EnviarEmail:
 
         return imprimir
 
-    assert config.smtp is not None  # garantido por carregar_config fora do modo teste
-    smtp = config.smtp
-
-    def enviar_smtp(destinatarios: tuple[str, ...], assunto: str, corpo: str) -> None:
-        envio.enviar(smtp, destinatarios, assunto, corpo, config.tamanho_lote)
-
-    return enviar_smtp
+    assert config.graph is not None  # garantido por carregar_config fora do modo teste
+    return envio.EnviadorGraph(config.graph, config.tamanho_lote)
 
 
 def _registrar_falha(
@@ -114,7 +109,7 @@ def executar(
     else:
         log.info("Sem mudança: Estágio %d, calor %d.", estagio.numero, calor.nivel)
 
-    # O estado só é gravado depois do envio: se o SMTP falhar, a exceção sobe,
+    # O estado só é gravado depois do envio: se o envio falhar, a exceção sobe,
     # nada é salvo e a próxima execução tenta enviar de novo.
     estado["estagio"] = {"numero": estagio.numero, "nome": estagio.nome, "inicio": estagio.inicio}
     estado["calor"] = {"nivel": calor.nivel, "atualizado_em": calor.atualizado_em}
@@ -156,11 +151,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     enviar_email = _criar_enviador(config)
-    if args.teste_envio:
-        return teste_envio(config, enviar_email)
-
-    agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    return executar(config, consultar_estagio, consultar_calor, enviar_email, agora)
+    try:
+        if args.teste_envio:
+            return teste_envio(config, enviar_email)
+        agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return executar(config, consultar_estagio, consultar_calor, enviar_email, agora)
+    except envio.ErroEnvio as erro:
+        # Código 1 faz o GitHub marcar a execução como falha e avisar o dono do
+        # repositório. O estado não foi gravado, então a próxima execução tenta de novo.
+        log.error("Falha no envio: %s", erro)
+        return 1
 
 
 if __name__ == "__main__":

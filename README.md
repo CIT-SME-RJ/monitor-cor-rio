@@ -21,15 +21,27 @@ GitHub Actions (a cada 5 min)
        ├─ consulta  appcor.cor-rio.work/estagio_cidade   → estágio 1 a 5
        ├─ consulta  appcor.cor-rio.work/calor_api        → nível de calor 1 a 5
        ├─ compara com estado/estado.json (último valor visto)
-       ├─ se mudou: envia um e-mail, destinatários em cópia oculta
+       ├─ se mudou: envia um e-mail pelo Microsoft Graph, destinatários em cópia oculta
        └─ grava o novo estado; o workflow faz commit do arquivo se ele mudou
 ```
+
+### Envio sem senha
+
+```
+GitHub Actions ──token OIDC (repo CIT-SME-RJ/monitor-cor-rio, branch main)──► Entra ID
+Entra ID ──confere a credencial federada do app "monitor-cor-rio"──► token do Graph
+Graph /users/<caixa remetente>/sendMail ──RBAC do Exchange: só essa caixa──► envio
+```
+
+Não existe senha, client secret nem certificado guardado em lugar nenhum. O
+Entra ID só aceita tokens emitidos pelo GitHub para este repositório na branch
+`main`. O aplicativo só consegue enviar como a caixa remetente.
 
 | Módulo | Responsabilidade |
 |---|---|
 | `monitor_cor/fontes.py` | consulta e **valida** as respostas do COR |
 | `monitor_cor/mudancas.py` | detecta mudanças e redige o e-mail |
-| `monitor_cor/envio.py` | envio SMTP em lotes, em cópia oculta |
+| `monitor_cor/envio.py` | autenticação federada e envio pelo Graph, em lotes e em cópia oculta |
 | `monitor_cor/estado.py` | leitura e gravação atômica do estado |
 | `monitor_cor/config.py` | leitura e validação das variáveis de ambiente |
 | `monitor_cor/__main__.py` | orquestra uma verificação |
@@ -43,7 +55,12 @@ GitHub Actions (a cada 5 min)
   (cerca de 15 min), o administrador recebe **um** aviso e depois outro quando a
   fonte volta.
 - **Primeira execução.** Só registra o estado atual, sem enviar nada.
-- **Estado só é salvo depois do envio.** Se o SMTP falhar, a execução termina
+- **Graph em vez de SMTP.** O SMTP com usuário e senha no Exchange Online passa
+  a vir desligado por padrão a partir do fim de 2026 e será removido. O Graph com
+  credencial federada não depende de senha nem de segredo com validade.
+- **Cópia em "Itens enviados".** Os alertas ficam salvos na caixa remetente, como
+  trilha de auditoria dentro do tenant.
+- **Estado só é salvo depois do envio.** Se o envio falhar, a execução termina
   com erro (o GitHub avisa o dono do repositório) e a próxima tenta de novo.
   Se a falha ocorrer no meio dos lotes, quem já recebeu pode receber duas vezes.
 - **Estado no repositório.** Um commit só acontece quando algo muda, e o
@@ -58,21 +75,57 @@ GitHub Actions (a cada 5 min)
    Se um dia ele precisar ser privado, atenção à cota: no plano gratuito são 2.000
    minutos/mês, e cada execução conta como 1 minuto. A cada 5 minutos são cerca de
    8.600 execuções por mês; seria preciso mudar o `cron` para `*/30 * * * *`.
-2. Em **Settings → Secrets and variables → Actions**, crie os Secrets listados em
-   [`.env.example`](.env.example): `SMTP_HOST`, `SMTP_PORTA`, `SMTP_USUARIO`,
-   `SMTP_SENHA`, `EMAIL_REMETENTE`, `EMAIL_DESTINATARIOS`, `EMAIL_ADMIN`.
-3. Em **Actions → Monitor COR Rio → Run workflow**, marque *Só enviar um e-mail de
-   teste* para validar o SMTP. Esse teste envia só para o `EMAIL_ADMIN`.
-4. Rode uma vez sem marcar a opção, para registrar o estado inicial. Depois disso
+2. Faça a configuração no Microsoft 365 (seção abaixo).
+3. No **repositório** (não na organização), em **Settings → Secrets and variables →
+   Actions → New repository secret**, crie os Secrets listados em
+   [`.env.example`](.env.example): `MS_TENANT_ID`, `MS_CLIENT_ID`,
+   `EMAIL_REMETENTE`, `EMAIL_DESTINATARIOS` (um por linha), `EMAIL_ADMIN`.
+4. Em **Actions → Monitor COR Rio → Run workflow**, marque *Só enviar um e-mail de
+   teste* para validar o envio. Esse teste envia só para o `EMAIL_ADMIN`.
+5. Rode uma vez sem marcar a opção, para registrar o estado inicial. Depois disso
    o agendamento assume.
 
-### Provedor de e-mail
+## Configuração no Microsoft 365
 
-- **Gmail**: `smtp.gmail.com`, porta 587. Exige verificação em duas etapas e uma
-  *senha de app*; a senha normal da conta não funciona.
-- **Microsoft 365 / Outlook institucional**: `smtp.office365.com`, porta 587.
-  Muitas organizações desativam o envio SMTP autenticado; confirme com a TI.
-- Use preferencialmente uma conta criada só para o monitor, nunca a pessoal.
+Feita uma única vez por um administrador do tenant.
+
+1. **Caixa remetente.** No Centro de administração do Exchange: Destinatários →
+   Caixas de correio → Adicionar caixa de correio compartilhada (ex.:
+   `alertas-cor@dominio`). Não precisa de licença e não tem login próprio.
+2. **Registro de aplicativo.** No Entra admin center: Registros de aplicativo →
+   Novo registro `monitor-cor-rio`, somente este diretório, sem URI de
+   redirecionamento. Anote o ID do aplicativo (cliente) e o ID do diretório
+   (locatário). Em Aplicativos empresariais, anote a ID do objeto do mesmo app.
+3. **Credencial federada.** No registro: Certificados e segredos → Credenciais
+   federadas → Adicionar → *GitHub Actions deploying Azure resources*;
+   organização `CIT-SME-RJ`, repositório `monitor-cor-rio`, entidade **Branch**,
+   branch `main`.
+4. **Não** conceda `Mail.Send` em Permissões de API: daria acesso a todas as
+   caixas do tenant. A permissão vem do passo 5, restrita à caixa remetente.
+5. **Permissão restrita (PowerShell do Exchange Online):**
+
+   ```powershell
+   New-ServicePrincipal -AppId <CLIENT_ID> -ObjectId <OBJECT_ID_APP_EMPRESARIAL> -DisplayName "monitor-cor-rio"
+   ```
+
+   ```powershell
+   New-ManagementScope -Name "monitor-cor-rio-remetente" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'alertas-cor@dominio'"
+   ```
+
+   ```powershell
+   New-ManagementRoleAssignment -App <CLIENT_ID> -Role "Application Mail.Send" -CustomResourceScope "monitor-cor-rio-remetente"
+   ```
+
+   Para conferir, rode o comando abaixo. Deve responder `InScope: True` para a
+   caixa remetente e `False` para qualquer outra. Mudanças levam de 30 min a 2 h
+   para valer.
+
+   ```powershell
+   Test-ServicePrincipalAuthorization -Identity <CLIENT_ID> -Resource alertas-cor@dominio
+   ```
+
+Se o repositório ou a branch mudarem de nome, a credencial federada precisa ser
+atualizada; senão o Entra ID recusa o token e o envio falha (`AADSTS70021`).
 
 ### Limitações do GitHub Actions
 
@@ -93,7 +146,8 @@ python -m unittest discover -s tests -v
 $env:MODO_TESTE="1"; $env:CAMINHO_ESTADO="$env:TEMP\estado-cor.json"; python -m monitor_cor
 ```
 
-Em modo teste o e-mail é impresso no terminal, não enviado.
+Em modo teste o e-mail é impresso no terminal, não enviado. O envio real só
+funciona dentro do GitHub Actions, porque depende do token OIDC do workflow.
 
 ## Dados pessoais
 
@@ -104,14 +158,14 @@ Em modo teste o e-mail é impresso no terminal, não enviado.
 | **Titulares** | Servidores, unidades e parceiros da SME cadastrados na lista. Não cadastre estudantes nem menores de idade. |
 | **Finalidade** | Avisar sobre mudanças de estágio operacional e nível de calor da cidade, para apoiar decisões de funcionamento e proteção da rede. |
 | **Base legal provável** | A definir com o Encarregado de dados da SME. Para e-mails funcionais de servidores e unidades: execução de políticas públicas (LGPD, art. 7º, III, e art. 23). Para endereços pessoais ou de pessoas externas: consentimento (art. 7º, I), com registro de quando e como cada pessoa pediu. |
-| **Onde fica** | Apenas no Secret `EMAIL_DESTINATARIOS` do GitHub, criptografado e sem leitura pela interface depois de salvo. Não fica no código, no estado nem nos logs: o programa registra só a **quantidade** de destinatários. |
-| **Quem acessa** | Administradores do repositório (podem substituir o Secret) e o provedor de SMTP, que processa o envio. |
-| **Compartilhamento** | GitHub (Microsoft, EUA) e o provedor de e-mail escolhido. Há **transferência internacional** (LGPD, art. 33); informe isso no pedido de consentimento. |
+| **Onde fica** | No Secret `EMAIL_DESTINATARIOS` do GitHub, criptografado e sem leitura pela interface depois de salvo, e nas cópias em "Itens enviados" da caixa remetente no Microsoft 365 da SME (trilha de auditoria). Não fica no código, no estado nem nos logs: o programa registra só a **quantidade** de destinatários. |
+| **Quem acessa** | Administradores do repositório (podem substituir o Secret) e quem tiver acesso delegado à caixa compartilhada remetente. |
+| **Compartilhamento** | GitHub (operador, servidores nos EUA) e Microsoft 365 do tenant da SME, que processa o envio. Há **transferência internacional** (LGPD, art. 33) pelo GitHub; registre isso no inventário de tratamento. |
 | **Exposição entre destinatários** | Nenhuma: todos recebem em cópia oculta. |
-| **Retenção e descarte** | Enquanto a pessoa quiser receber. Pedido de saída (respondendo ao e-mail): retirar o endereço do Secret em até 5 dias úteis. Ao desativar o monitor, apagar o Secret. |
+| **Retenção e descarte** | Enquanto a pessoa quiser receber. Pedido de saída (respondendo ao e-mail): retirar o endereço do Secret em até 5 dias úteis. Ao desativar o monitor, apagar o Secret. Para "Itens enviados", aplique uma política de retenção na caixa remetente (sugestão: 12 meses). |
 | **Direitos do titular** | Acesso, correção e eliminação são atendidos editando o Secret. Como a lista não pode ser lida de volta no GitHub, mantenha uma cópia controlada fora do repositório (por exemplo, planilha com acesso restrito) e use-a como fonte ao atualizar o Secret. |
 | **RIPD** | Não parece necessário: um dado simples (e-mail), sem dado sensível e de baixo risco. Reavalie se a lista virar canal institucional ou passar a incluir outros dados. |
-| **Segurança** | Senha SMTP só em Secret; envio com TLS; validação de entrada nos endereços; o workflow só tem permissão de escrita no conteúdo do próprio repositório. |
+| **Segurança** | Nenhuma senha ou segredo de autenticação: credencial federada restrita a este repositório e branch; aplicativo autorizado a enviar só pela caixa remetente (RBAC do Exchange); tráfego em HTTPS; validação de entrada nos endereços e IDs; erros registram só códigos, nunca e-mails ou tokens; o workflow só tem escrita no próprio repositório. |
 
 Antes de cadastrar a lista, submeta este tratamento ao Encarregado de dados da
 SME, para confirmar a base legal, registrar o tratamento no inventário e definir

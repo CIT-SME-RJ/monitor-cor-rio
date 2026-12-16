@@ -12,9 +12,12 @@ on:
         type: boolean
         default: false
 
-# Precisa de escrita apenas para gravar estado/estado.json no repositório.
 permissions:
+  # Escrita apenas para gravar estado/estado.json no repositório.
   contents: write
+  # Permite pedir o token OIDC que o Entra ID troca por um token do Graph
+  # (credencial federada). É o que dispensa senha ou client secret.
+  id-token: write
 
 # Evita duas execuções simultâneas disputando o arquivo de estado.
 concurrency:
@@ -32,10 +35,8 @@ jobs:
       # biblioteca padrão, então não há instalação de dependências.
       - name: Verificar estágio e nível de calor
         env:
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORTA: ${{ secrets.SMTP_PORTA }}
-          SMTP_USUARIO: ${{ secrets.SMTP_USUARIO }}
-          SMTP_SENHA: ${{ secrets.SMTP_SENHA }}
+          MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
+          MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_DESTINATARIOS: ${{ secrets.EMAIL_DESTINATARIOS }}
           EMAIL_ADMIN: ${{ secrets.EMAIL_ADMIN }}
