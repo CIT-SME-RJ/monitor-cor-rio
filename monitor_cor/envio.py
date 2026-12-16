@@ -124,17 +124,29 @@ def obter_token_graph(graph: ConfigGraph, assercao: str) -> str:
     return valor
 
 
-def montar_payload(remetente: str, destinatarios: tuple[str, ...], assunto: str, corpo: str) -> dict:
+def montar_payload(
+    remetente: str,
+    destinatarios: tuple[str, ...],
+    assunto: str,
+    corpo: str,
+    responder_para: str | None = None,
+) -> dict:
     def endereco(e: str) -> dict:
         return {"emailAddress": {"address": e}}
 
+    mensagem = {
+        "subject": assunto,
+        "body": {"contentType": "Text", "content": corpo},
+        "toRecipients": [endereco(remetente)],
+        "bccRecipients": [endereco(e) for e in destinatarios],
+    }
+    # A caixa remetente é compartilhada e ninguém a acompanha. Respostas
+    # (como pedidos de saída da lista, um direito do titular) vão para o
+    # administrador, que é quem mantém a lista.
+    if responder_para:
+        mensagem["replyTo"] = [endereco(responder_para)]
     return {
-        "message": {
-            "subject": assunto,
-            "body": {"contentType": "Text", "content": corpo},
-            "toRecipients": [endereco(remetente)],
-            "bccRecipients": [endereco(e) for e in destinatarios],
-        },
+        "message": mensagem,
         # Guarda cópia em "Itens enviados" da caixa remetente: é a trilha de
         # auditoria do que foi enviado e para quem, dentro do próprio tenant.
         "saveToSentItems": True,
@@ -147,9 +159,16 @@ class EnviadorGraph:
     O token é obtido uma vez por execução e reaproveitado entre os envios.
     """
 
-    def __init__(self, graph: ConfigGraph, tamanho_lote: int, env: dict[str, str] | None = None):
+    def __init__(
+        self,
+        graph: ConfigGraph,
+        tamanho_lote: int,
+        env: dict[str, str] | None = None,
+        responder_para: str | None = None,
+    ):
         self._graph = graph
         self._tamanho_lote = tamanho_lote
+        self._responder_para = responder_para
         self._env = dict(os.environ) if env is None else env
         self._token: str | None = None
 
@@ -163,7 +182,9 @@ class EnviadorGraph:
         for lote in lotes(destinatarios, self._tamanho_lote):
             requisicao = urllib.request.Request(
                 url,
-                data=json.dumps(montar_payload(self._graph.remetente, lote, assunto, corpo)).encode("utf-8"),
+                data=json.dumps(
+                    montar_payload(self._graph.remetente, lote, assunto, corpo, self._responder_para)
+                ).encode("utf-8"),
                 headers={
                     "Authorization": f"Bearer {self._token_graph()}",
                     "Content-Type": "application/json",

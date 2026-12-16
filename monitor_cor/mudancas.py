@@ -59,15 +59,14 @@ def formatar_horario(iso: str | None) -> str:
 
 
 def _linha(m: Mudanca) -> str:
-    verbo = "subiu" if m.subiu else "baixou"
     horario = formatar_horario(m.momento)
     quando = f" ({horario})" if horario else ""
     if m.tipo == "estagio":
-        texto = f"O Rio {verbo} do Estágio {m.anterior} para o Estágio {m.atual}{quando}."
+        texto = f"A cidade passou do Estágio {m.anterior} para o Estágio {m.atual}{quando}."
         if m.mensagem:
             texto += f"\nMensagem do COR: {m.mensagem}"
         return texto
-    return f"O nível de calor {verbo} de {m.anterior} para {m.atual}{quando}."
+    return f"A cidade passou do nível de calor {m.anterior} para o nível {m.atual}{quando}."
 
 
 def montar_email(mudancas: list[Mudanca]) -> tuple[str, str]:
@@ -77,15 +76,17 @@ def montar_email(mudancas: list[Mudanca]) -> tuple[str, str]:
         if m.tipo == "estagio":
             partes.append(f"Estágio {m.atual}")
         else:
-            partes.append(f"Calor {m.atual}")
+            partes.append(f"Nível de calor {m.atual}")
+    # O ícone de alerta só aparece quando algo piora; uma melhora não deve
+    # disputar a atenção do leitor com um alerta real.
     alta = any(m.subiu for m in mudancas)
     assunto = ("⚠️ " if alta else "") + "Rio: " + " | ".join(partes)
 
     corpo = "\n\n".join(_linha(m) for m in mudancas)
+    corpo += f"\n\nSituação atual e orientações: {LINK_COR}\n"
+    if any(m.tipo == "estagio" for m in mudancas):
+        corpo += f"O que significa cada estágio: {LINK_ESTAGIOS}\n"
     corpo += (
-        "\n\n"
-        f"Situação atual e orientações: {LINK_COR}\n"
-        f"O que significa cada estágio: {LINK_ESTAGIOS}\n"
         "\n--\n"
         "Aviso automático gerado a partir dos dados públicos do Centro de\n"
         "Operações Rio (COR). A fonte oficial é o site do COR: em caso de\n"

@@ -60,6 +60,9 @@ Entra ID só aceita tokens emitidos pelo GitHub para este repositório na branch
   credencial federada não depende de senha nem de segredo com validade.
 - **Cópia em "Itens enviados".** Os alertas ficam salvos na caixa remetente, como
   trilha de auditoria dentro do tenant.
+- **Respostas vão para o `EMAIL_ADMIN`.** A caixa remetente é compartilhada e
+  ninguém a acompanha; o "responder para" aponta para o administrador, que recebe
+  os pedidos de saída da lista e os atende atualizando o Secret.
 - **Estado só é salvo depois do envio.** Se o envio falhar, a execução termina
   com erro (o GitHub avisa o dono do repositório) e a próxima tenta de novo.
   Se a falha ocorrer no meio dos lotes, quem já recebeu pode receber duas vezes.

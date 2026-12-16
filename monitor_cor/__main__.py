@@ -44,7 +44,7 @@ def _criar_enviador(config: Config) -> EnviarEmail:
         return imprimir
 
     assert config.graph is not None  # garantido por carregar_config fora do modo teste
-    return envio.EnviadorGraph(config.graph, config.tamanho_lote)
+    return envio.EnviadorGraph(config.graph, config.tamanho_lote, responder_para=config.email_admin)
 
 
 def _registrar_falha(

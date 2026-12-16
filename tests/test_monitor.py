@@ -85,14 +85,22 @@ class TestMudancas(unittest.TestCase):
         m = detectar({"estagio": {"numero": 1}, "calor": {"nivel": 3}}, self.estagio2, self.calor3)
         assunto, corpo = montar_email(m)
         self.assertEqual(assunto, "⚠️ Rio: Estágio 2")
-        self.assertIn("subiu do Estágio 1 para o Estágio 2 (16/12/2026 às 14h10)", corpo)
+        self.assertIn("A cidade passou do Estágio 1 para o Estágio 2 (16/12/2026 às 14h10).", corpo)
+        self.assertIn("O que significa cada estágio", corpo)
         self.assertIn("A fonte oficial é o site do COR", corpo)
 
     def test_email_de_baixa_sem_alerta_no_assunto(self):
         m = detectar({"estagio": {"numero": 2}, "calor": {"nivel": 4}}, self.estagio2, self.calor3)
         assunto, corpo = montar_email(m)
-        self.assertEqual(assunto, "Rio: Calor 3")
-        self.assertIn("baixou de 4 para 3", corpo)
+        self.assertEqual(assunto, "Rio: Nível de calor 3")
+        self.assertIn("A cidade passou do nível de calor 4 para o nível 3", corpo)
+        # Só mudou o calor: o link de estágios não faz sentido aqui.
+        self.assertNotIn("O que significa cada estágio", corpo)
+
+    def test_email_com_duas_mudancas(self):
+        m = detectar({"estagio": {"numero": 1}, "calor": {"nivel": 4}}, self.estagio2, self.calor3)
+        assunto, _ = montar_email(m)
+        self.assertEqual(assunto, "⚠️ Rio: Estágio 2 | Nível de calor 3")
 
 
 class TestConfig(unittest.TestCase):
@@ -161,6 +169,11 @@ class TestEnvio(unittest.TestCase):
         self.assertEqual(msg["toRecipients"], [{"emailAddress": {"address": "alertas@example.org"}}])
         self.assertEqual([r["emailAddress"]["address"] for r in msg["bccRecipients"]], ["a@example.org", "b@example.org"])
         self.assertTrue(p["saveToSentItems"])
+        self.assertNotIn("replyTo", msg)
+
+    def test_respostas_vao_para_o_admin(self):
+        p = montar_payload("alertas@example.org", ("a@example.org",), "A", "C", responder_para="admin@example.org")
+        self.assertEqual(p["message"]["replyTo"], [{"emailAddress": {"address": "admin@example.org"}}])
 
     def test_fluxo_oidc_token_e_envio_em_lotes(self):
         chamadas = []
@@ -173,7 +186,9 @@ class TestEnvio(unittest.TestCase):
                 return _RespostaFalsa(b'{"access_token": "token-graph"}')
             return _RespostaFalsa(b"")  # sendMail responde 202 sem corpo
 
-        enviador = EnviadorGraph(self.graph, tamanho_lote=2, env=self.env_actions)
+        enviador = EnviadorGraph(
+            self.graph, tamanho_lote=2, env=self.env_actions, responder_para="admin@example.org"
+        )
         destinatarios = tuple(f"p{i}@example.org" for i in range(3))
         with mock.patch("urllib.request.urlopen", urlopen_falso):
             enviador(destinatarios, "Assunto", "Corpo")
@@ -190,6 +205,9 @@ class TestEnvio(unittest.TestCase):
         self.assertEqual(envios[0].full_url, "https://graph.microsoft.com/v1.0/users/alertas@example.org/sendMail")
         self.assertEqual(envios[0].get_header("Authorization"), "Bearer token-graph")
         self.assertEqual(len(json.loads(envios[1].data)["message"]["bccRecipients"]), 1)
+        self.assertEqual(
+            json.loads(envios[0].data)["message"]["replyTo"][0]["emailAddress"]["address"], "admin@example.org"
+        )
 
     def test_fora_do_actions_falha_com_mensagem_clara(self):
         enviador = EnviadorGraph(self.graph, tamanho_lote=50, env={})
