@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from typing import Callable
 
-from . import envio
+from . import disparos, envio
 from .config import Config, ConfigInvalida, carregar_config
 from .estado import ler_estado, salvar_estado
 from .fontes import (
@@ -117,6 +118,30 @@ def executar(
     return 0
 
 
+def conferir_disparos(config: Config, enviar_email: EnviarEmail, env: dict[str, str], agora: datetime) -> None:
+    """Avisa o administrador se o servidor parou de disparar o monitor.
+
+    Só vale no cron do GitHub: nas demais execuções, o disparo acabou de chegar.
+    Nenhuma falha daqui muda o código de saída. O alerta à rede já pode ter saído
+    nesta execução; se ela falhasse, o estado não seria gravado e o alerta se repetiria.
+    """
+    if env.get("GITHUB_EVENT_NAME") != "schedule" or not config.email_admin:
+        return
+    admin = config.email_admin
+    try:
+        estado = ler_estado(config.caminho_estado)
+        ultimo = disparos.consultar_ultimo_disparo(env)
+        if disparos.verificar(estado, ultimo, agora, lambda a, c: enviar_email((admin,), a, c)):
+            salvar_estado(config.caminho_estado, estado)
+            log.info("Administrador avisado sobre os disparos do servidor.")
+        else:
+            log.info("Disparos do servidor: nada novo a avisar.")
+    except disparos.ConsultaIndisponivel as erro:
+        log.warning("Disparos do servidor não conferidos: %s", erro)
+    except envio.ErroEnvio as erro:
+        log.error("Falha no aviso sobre os disparos: %s", erro)
+
+
 def teste_envio(config: Config, enviar_email: EnviarEmail) -> int:
     """Envia a situação atual só para o administrador, sem tocar no estado."""
     if not config.email_admin:
@@ -154,8 +179,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.teste_envio:
             return teste_envio(config, enviar_email)
-        agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        return executar(config, consultar_estagio, consultar_calor, enviar_email, agora)
+        momento = datetime.now(timezone.utc).replace(microsecond=0)
+        saida = executar(config, consultar_estagio, consultar_calor, enviar_email, momento.isoformat())
+        conferir_disparos(config, enviar_email, dict(os.environ), momento)
+        return saida
     except envio.ErroEnvio as erro:
         # Código 1 faz o GitHub marcar a execução como falha e avisar o dono do
         # repositório. O estado não foi gravado, então a próxima execução tenta de novo.

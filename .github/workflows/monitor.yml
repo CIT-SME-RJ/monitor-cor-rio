@@ -16,6 +16,8 @@ on:
 permissions:
   # Escrita apenas para gravar estado/estado.json no repositório.
   contents: write
+  # Leitura das execuções, para notar quando o servidor para de disparar.
+  actions: read
   # Permite pedir o token OIDC que o Entra ID troca por um token do Graph
   # (credencial federada). É o que dispensa senha ou client secret.
   id-token: write
@@ -41,6 +43,7 @@ jobs:
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_DESTINATARIOS: ${{ secrets.EMAIL_DESTINATARIOS }}
           EMAIL_ADMIN: ${{ secrets.EMAIL_ADMIN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ inputs.teste_envio }}" = "true" ]; then
             python3 -m monitor_cor --teste-envio

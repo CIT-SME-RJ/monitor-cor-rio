@@ -11,11 +11,13 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from monitor_cor.__main__ import FALHAS_ANTES_DE_AVISAR, executar
+from monitor_cor.__main__ import FALHAS_ANTES_DE_AVISAR, conferir_disparos, executar
 from monitor_cor.config import ConfigGraph, ConfigInvalida, carregar_config
+from monitor_cor.disparos import ConsultaIndisponivel, consultar_ultimo_disparo
 from monitor_cor.envio import EnviadorGraph, ErroEnvio, lotes, montar_payload
 from monitor_cor.estado import ler_estado, salvar_estado
 from monitor_cor.fontes import (
@@ -324,6 +326,87 @@ class TestExecucao(unittest.TestCase):
         self.rodar(erro="timeout")
         self.rodar()
         self.assertEqual(self.enviados, [])
+
+
+class TestDisparos(unittest.TestCase):
+    """Aviso ao administrador quando o servidor para de disparar."""
+
+    agora = datetime(2026, 12, 22, 21, 0, tzinfo=timezone.utc)
+    env = {"GITHUB_EVENT_NAME": "schedule", "GITHUB_REPOSITORY": "org/repo", "GITHUB_TOKEN": "ficticio"}
+
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.caminho = Path(pasta.name) / "estado.json"
+        salvar_estado(self.caminho, {"estagio": {"numero": 2}})
+        self.config = carregar_config(
+            {
+                "MODO_TESTE": "1",
+                "EMAIL_DESTINATARIOS": "a@example.org",
+                "EMAIL_ADMIN": "admin@example.org",
+                "CAMINHO_ESTADO": str(self.caminho),
+            }
+        )
+        self.enviados: list[tuple] = []
+
+    def enviar(self, destinatarios, assunto, corpo):
+        self.enviados.append((destinatarios, assunto, corpo))
+
+    def rodar(self, ultimo, agora=None, env=None):
+        with mock.patch("monitor_cor.disparos.consultar_ultimo_disparo", side_effect=[ultimo]) as consulta:
+            conferir_disparos(self.config, self.enviar, env or self.env, agora or self.agora)
+        return consulta
+
+    def test_disparo_recente_nao_avisa(self):
+        self.rodar(self.agora - timedelta(minutes=30))
+        self.assertEqual(self.enviados, [])
+
+    def test_avisa_so_o_admin_lembra_em_24h_e_avisa_a_volta(self):
+        parou = self.agora - timedelta(minutes=31)
+        self.rodar(parou)
+        self.assertEqual(self.enviados[0][0], ("admin@example.org",))
+        self.assertIn("22/12/2026 às 17h29", self.enviados[0][2])
+        self.rodar(parou, self.agora + timedelta(hours=23))
+        self.assertEqual(len(self.enviados), 1)
+        self.rodar(parou, self.agora + timedelta(hours=24))
+        self.assertEqual(len(self.enviados), 2)
+        volta = self.agora + timedelta(hours=30)
+        self.rodar(volta, volta)
+        self.assertIn("normalizados", self.enviados[2][1])
+        self.assertEqual(ler_estado(self.caminho), {"estagio": {"numero": 2}})
+
+    def test_sem_nenhum_disparo_avisa(self):
+        self.rodar(None)
+        self.assertIn("nenhum registrado", self.enviados[0][2])
+
+    def test_so_confere_no_cron(self):
+        consulta = self.rodar(None, env={**self.env, "GITHUB_EVENT_NAME": "workflow_dispatch"})
+        consulta.assert_not_called()
+        self.assertEqual(self.enviados, [])
+
+    def test_falhas_nao_sobem_nem_marcam_como_avisado(self):
+        self.rodar(ConsultaIndisponivel("HTTP 500"))
+
+        def enviar_com_erro(*_):
+            raise ErroEnvio("fora do ar")
+
+        self.enviar = enviar_com_erro
+        self.rodar(None)
+        self.assertNotIn("disparos_parados", ler_estado(self.caminho))
+
+    def test_consulta_le_o_horario_da_api(self):
+        corpo = json.dumps({"workflow_runs": [{"created_at": "2026-12-22T21:20:01Z"}]}).encode()
+        with mock.patch("urllib.request.urlopen", return_value=_RespostaFalsa(corpo)):
+            self.assertEqual(
+                consultar_ultimo_disparo(self.env), datetime(2026, 12, 22, 21, 20, 1, tzinfo=timezone.utc)
+            )
+
+    def test_consulta_com_resposta_estranha(self):
+        for corpo in (b"[]", b"{}", b"<html>", b'{"workflow_runs": [{"created_at": null}]}'):
+            with self.subTest(corpo=corpo), mock.patch(
+                "urllib.request.urlopen", return_value=_RespostaFalsa(corpo)
+            ), self.assertRaises(ConsultaIndisponivel):
+                consultar_ultimo_disparo(self.env)
 
 
 class TestEstado(unittest.TestCase):

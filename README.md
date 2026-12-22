@@ -102,8 +102,11 @@ sudo bash instalar.sh
 
 - **Token:** *fine-grained*, com dono `CIT-SME-RJ`, acesso só a este repositório e permissão
   *Actions: Read and write*. Fica cifrado em `/etc/credstore.encrypted/`.
-- **Vencimento:** com o token vencido, o disparo para sem avisar os destinatários e resta só
-  o `cron`, que atrasa horas. Gere outro antes da data e rode `instalar.sh` de novo.
+- **Vencimento:** com o token vencido, o disparo para e resta só o `cron`, que atrasa horas.
+  Gere outro antes da data e rode `instalar.sh` de novo.
+- **Aviso de falha:** se o último disparo tiver mais de 30 minutos, o `cron` manda um e-mail
+  só ao `EMAIL_ADMIN`, repete a cada 24 horas e avisa quando normalizar. Como depende do
+  `cron`, o aviso pode levar horas.
 - **Conferir no servidor:** `sudo journalctl -u monitor-cor-disparar -n 20`.
 - **Reserva manual:** `scripts/disparar.py`, para uma tarefa agendada do Windows em um
   computador com o `gh` autenticado.
