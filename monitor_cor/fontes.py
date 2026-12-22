@@ -9,6 +9,7 @@ toda resposta é validada com rigor; se o formato mudar, preferimos falhar
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -20,12 +21,13 @@ URL_CALOR = "https://appcor.cor-rio.work/calor_api"
 USER_AGENT = "monitor-cor-rio/1.0"
 TIMEOUT_SEGUNDOS = 20
 
-# O COR trabalha com 5 estágios operacionais e 5 níveis de calor.
-# Valores fora dessas faixas indicam mudança de formato, não um alerta real.
-FAIXA_ESTAGIO = range(1, 6)
+# O COR trabalha com 5 estágios operacionais (ver PADRAO_ESTAGIO) e 5 níveis de
+# calor. Valores fora disso indicam mudança de formato, não um alerta real.
 FAIXA_CALOR = range(1, 6)
 
 TAMANHO_MAX_TEXTO = 500
+
+PADRAO_ESTAGIO = re.compile(r"est[áa]gio\s+([1-5])", re.IGNORECASE)
 
 
 class FonteIndisponivel(Exception):
@@ -80,8 +82,13 @@ def interpretar_estagio(dados: object) -> Estagio:
     """Valida a resposta de /estagio_cidade e devolve um Estagio."""
     if not isinstance(dados, dict):
         raise FonteIndisponivel("resposta de estágio não é um objeto JSON")
-    numero = _inteiro_na_faixa(dados.get("id"), FAIXA_ESTAGIO, "id")
-    nome = _texto_opcional(dados.get("estagio"), "estagio") or f"Estágio {numero}"
+    # O número vem do texto, como faz o próprio site do COR. O campo "id" NÃO é
+    # o estágio: em 19/12/2026 a cidade foi ao Estágio 2 e ele continuou em 1.
+    nome = _texto_opcional(dados.get("estagio"), "estagio")
+    encontrado = PADRAO_ESTAGIO.fullmatch(nome)
+    if encontrado is None:
+        raise FonteIndisponivel(f"campo 'estagio' com valor inesperado: {nome[:40]!r}")
+    numero = int(encontrado.group(1))
     inicio = _texto_opcional(dados.get("inicio"), "inicio") or None
     mensagem = " ".join(
         parte

@@ -48,9 +48,21 @@ class TestFontes(unittest.TestCase):
         self.assertEqual(e.mensagem, "Chuva forte Evite a orla")
 
     def test_estagio_fora_da_faixa_rejeitado(self):
-        for valor in (0, 6, "2", None, True):
+        for valor in ("Estágio 0", "Estágio 6", "Estágio 12", "Estágio", "", None, 2, True):
             with self.subTest(valor=valor), self.assertRaises(FonteIndisponivel):
-                interpretar_estagio({**RESPOSTA_ESTAGIO, "id": valor})
+                interpretar_estagio({**RESPOSTA_ESTAGIO, "estagio": valor})
+
+    def test_numero_vem_do_texto_e_nao_do_id(self):
+        # Resposta real de 22/12/2026: Estágio 2 com "id" ainda em 1.
+        resposta = {
+            "cor": "#f2c94c",
+            "estagio": "Estágio 2",
+            "mensagem": "",
+            "mensagem2": "",
+            "id": 1,
+            "inicio": "2026-12-19T20:05:14Z",
+        }
+        self.assertEqual(interpretar_estagio(resposta).numero, 2)
 
     def test_calor_valido(self):
         self.assertEqual(interpretar_calor(RESPOSTA_CALOR).nivel, 3)

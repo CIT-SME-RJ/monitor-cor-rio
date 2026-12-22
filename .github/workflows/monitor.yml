@@ -2,8 +2,9 @@ name: Monitor COR Rio
 
 on:
   schedule:
-    # A cada 5 minutos. O GitHub pode atrasar execuções agendadas em horários
-    # de pico; o atraso típico é de alguns minutos.
+    # Só reserva: o GitHub não cumpre os 5 minutos. Entre 16 e 22/12/2026 o
+    # intervalo real foi de 4h53 em média. O disparo pontual vem de fora, por
+    # workflow_dispatch (ver "Agendamento" no README).
     - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:

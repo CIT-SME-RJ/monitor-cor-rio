@@ -88,6 +88,14 @@ Entra ID só aceita tokens emitidos pelo GitHub para este repositório na branch
 5. Rode uma vez sem marcar a opção, para registrar o estado inicial. Depois disso
    o agendamento assume.
 
+## Agendamento
+
+O disparo pontual vem de fora do GitHub: um computador com o `gh` autenticado roda,
+a cada 5 minutos, `gh workflow run monitor.yml -R CIT-SME-RJ/monitor-cor-rio`. Hoje é a
+tarefa agendada do Windows "Monitor COR - disparar", no computador do administrador.
+É provisório: só funciona com o usuário logado no Windows. O destino definitivo é um
+servidor sempre ligado. O `cron` do workflow continua como reserva.
+
 ## Configuração no Microsoft 365
 
 Feita uma única vez por um administrador do tenant.
@@ -160,7 +168,8 @@ O log da execução (aba Actions) mostra só códigos de erro, nunca e-mails ou 
 
 ### Limitações do GitHub Actions
 
-- Execuções agendadas podem atrasar alguns minutos ou, em picos, ser puladas.
+- O agendamento do GitHub **não cumpre** o `*/5`: entre 16 e 22/12/2026 o intervalo
+  real foi de 4h53 em média e chegou a 9h28. Ele é só a reserva (ver "Agendamento").
 - Em repositórios públicos, o GitHub desativa workflows agendados após 60 dias
   sem atividade no repositório. Os commits de estado contam como atividade, mas
   em períodos longos sem mudança pode ser preciso reativar o workflow na aba Actions.
