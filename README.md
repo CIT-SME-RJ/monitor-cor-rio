@@ -41,6 +41,7 @@ Entra ID só aceita tokens emitidos pelo GitHub para este repositório na branch
 |---|---|
 | `monitor_cor/fontes.py` | consulta e **valida** as respostas do COR |
 | `monitor_cor/mudancas.py` | detecta mudanças e redige o e-mail |
+| `monitor_cor/textos.py` | orientações da SME por estágio; só valem para a rede com `TEXTOS_APROVADOS = True` |
 | `monitor_cor/envio.py` | autenticação federada e envio pelo Graph, em lotes e em cópia oculta |
 | `monitor_cor/estado.py` | leitura e gravação atômica do estado |
 | `monitor_cor/config.py` | leitura e validação das variáveis de ambiente |

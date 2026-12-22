@@ -1,4 +1,4 @@
-"""Ponto de entrada: `python -m monitor_cor [--teste-envio]`.
+"""Ponto de entrada: `python -m monitor_cor [--teste-envio | --amostras]`.
 
 Cada execução faz uma verificação e termina; a periodicidade fica a cargo
 do agendador (GitHub Actions).
@@ -23,7 +23,8 @@ from .fontes import (
     consultar_calor,
     consultar_estagio,
 )
-from .mudancas import detectar, montar_email
+from .mudancas import Mudanca, detectar, montar_email
+from .textos import TITULOS
 
 log = logging.getLogger("monitor_cor")
 
@@ -159,6 +160,22 @@ def teste_envio(config: Config, enviar_email: EnviarEmail) -> int:
     return 0
 
 
+def enviar_amostras(config: Config, enviar_email: EnviarEmail) -> int:
+    """Envia só ao administrador o texto de cada estágio, para aprovação.
+
+    Não consulta o COR nem toca no estado.
+    """
+    if not config.email_admin:
+        log.error("Defina EMAIL_ADMIN para usar --amostras.")
+        return 2
+    for numero in TITULOS:
+        assunto, corpo = montar_email([Mudanca("estagio", 0, numero, None)], textos_sme=True)
+        # O prefixo evita que a amostra seja tomada por um alerta real, se encaminhada.
+        enviar_email((config.email_admin,), f"[AMOSTRA {numero}/{len(TITULOS)}] {assunto}", corpo)
+    log.info("%d amostras enviadas ao administrador.", len(TITULOS))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="monitor_cor")
@@ -166,6 +183,11 @@ def main(argv: list[str] | None = None) -> int:
         "--teste-envio",
         action="store_true",
         help="envia um e-mail de teste só para EMAIL_ADMIN e sai",
+    )
+    parser.add_argument(
+        "--amostras",
+        action="store_true",
+        help="envia o texto de cada estágio só para EMAIL_ADMIN e sai",
     )
     args = parser.parse_args(argv)
 
@@ -179,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.teste_envio:
             return teste_envio(config, enviar_email)
+        if args.amostras:
+            return enviar_amostras(config, enviar_email)
         momento = datetime.now(timezone.utc).replace(microsecond=0)
         saida = executar(config, consultar_estagio, consultar_calor, enviar_email, momento.isoformat())
         conferir_disparos(config, enviar_email, dict(os.environ), momento)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from . import textos
 from .fontes import Estagio, NivelCalor
 
 # O Brasil não adota horário de verão desde 2019; um fuso fixo evita depender
@@ -58,6 +59,13 @@ def formatar_horario(iso: str | None) -> str:
     return momento.astimezone(FUSO_RIO).strftime("%d/%m/%Y às %Hh%M")
 
 
+def _orientacoes(m: Mudanca) -> str:
+    texto = textos.orientacoes(m.atual)
+    if m.mensagem:
+        texto += f"\n\nMensagem do COR: {m.mensagem}"
+    return texto
+
+
 def _linha(m: Mudanca) -> str:
     horario = formatar_horario(m.momento)
     quando = f" ({horario})" if horario else ""
@@ -69,8 +77,15 @@ def _linha(m: Mudanca) -> str:
     return f"A cidade passou do nível de calor {m.anterior} para o nível {m.atual}{quando}."
 
 
-def montar_email(mudancas: list[Mudanca]) -> tuple[str, str]:
-    """Devolve (assunto, corpo em texto simples)."""
+def montar_email(mudancas: list[Mudanca], textos_sme: bool | None = None) -> tuple[str, str]:
+    """Devolve (assunto, corpo em texto simples).
+
+    textos_sme força o uso (ou não) das orientações da SME na mudança de estágio;
+    por padrão, vale textos.TEXTOS_APROVADOS.
+    """
+    if textos_sme is None:
+        textos_sme = textos.TEXTOS_APROVADOS
+    novo_estagio = next((m.atual for m in mudancas if m.tipo == "estagio"), None) if textos_sme else None
     partes = []
     for m in mudancas:
         if m.tipo == "estagio":
@@ -81,8 +96,13 @@ def montar_email(mudancas: list[Mudanca]) -> tuple[str, str]:
     # disputar a atenção do leitor com um alerta real.
     alta = any(m.subiu for m in mudancas)
     assunto = ("⚠️ " if alta else "") + "Rio: " + " | ".join(partes)
+    if novo_estagio is not None:
+        # O estágio vem sempre primeiro em detectar(); o título da SME o substitui.
+        assunto = " | ".join([textos.TITULOS[novo_estagio], *partes[1:]])
 
-    corpo = "\n\n".join(_linha(m) for m in mudancas)
+    corpo = "\n\n".join(
+        _orientacoes(m) if textos_sme and m.tipo == "estagio" else _linha(m) for m in mudancas
+    )
     corpo += f"\n\nSituação atual e orientações: {LINK_COR}\n"
     if any(m.tipo == "estagio" for m in mudancas):
         corpo += f"O que significa cada estágio: {LINK_ESTAGIOS}\n"

@@ -12,6 +12,10 @@ on:
         description: "Só enviar um e-mail de teste ao administrador"
         type: boolean
         default: false
+      amostras:
+        description: "Só enviar ao administrador o texto de cada estágio, para aprovação"
+        type: boolean
+        default: false
 
 permissions:
   # Escrita apenas para gravar estado/estado.json no repositório.
@@ -47,6 +51,8 @@ jobs:
         run: |
           if [ "${{ inputs.teste_envio }}" = "true" ]; then
             python3 -m monitor_cor --teste-envio
+          elif [ "${{ inputs.amostras }}" = "true" ]; then
+            python3 -m monitor_cor --amostras
           else
             python3 -m monitor_cor
           fi

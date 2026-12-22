@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from monitor_cor.__main__ import FALHAS_ANTES_DE_AVISAR, conferir_disparos, executar
+from monitor_cor.__main__ import FALHAS_ANTES_DE_AVISAR, conferir_disparos, enviar_amostras, executar
 from monitor_cor.config import ConfigGraph, ConfigInvalida, carregar_config
 from monitor_cor.disparos import ConsultaIndisponivel, consultar_ultimo_disparo
 from monitor_cor.envio import EnviadorGraph, ErroEnvio, lotes, montar_payload
@@ -115,6 +115,29 @@ class TestMudancas(unittest.TestCase):
         m = detectar({"estagio": {"numero": 1}, "calor": {"nivel": 4}}, self.estagio2, self.calor3)
         assunto, _ = montar_email(m)
         self.assertEqual(assunto, "⚠️ Rio: Estágio 2 | Nível de calor 3")
+
+    def test_textos_da_sme_por_estagio(self):
+        cores = {1: "Verde", 2: "Amarelo", 3: "Laranja", 4: "Vermelho", 5: "Roxo"}
+        for numero, cor in cores.items():
+            with self.subTest(estagio=numero):
+                m = detectar({"estagio": {"numero": 0}}, Estagio(numero, "", None, ""), self.calor3)
+                assunto, corpo = montar_email(m, textos_sme=True)
+                self.assertTrue(assunto.endswith(f"Cidade do Rio em Estágio {numero} ({cor})"))
+                self.assertTrue(corpo.startswith(f"- A cidade está no Estágio Operacional {numero} ({cor})."))
+                self.assertIn("A fonte oficial é o site do COR", corpo)
+
+    def test_texto_da_sme_junto_com_calor_e_mensagem_do_cor(self):
+        m = detectar(
+            {"estagio": {"numero": 1}, "calor": {"nivel": 4}}, Estagio(2, "", None, "Evite a orla"), self.calor3
+        )
+        assunto, corpo = montar_email(m, textos_sme=True)
+        self.assertEqual(assunto, "🟡 ⚠️ Cidade do Rio em Estágio 2 (Amarelo) | Nível de calor 3")
+        self.assertIn("Mensagem do COR: Evite a orla", corpo)
+        self.assertIn("A cidade passou do nível de calor 4 para o nível 3", corpo)
+
+    def test_calor_sozinho_nao_usa_texto_da_sme(self):
+        m = detectar({"estagio": {"numero": 2}, "calor": {"nivel": 4}}, self.estagio2, self.calor3)
+        self.assertEqual(montar_email(m, textos_sme=True), montar_email(m, textos_sme=False))
 
 
 class TestConfig(unittest.TestCase):
@@ -326,6 +349,17 @@ class TestExecucao(unittest.TestCase):
         self.rodar(erro="timeout")
         self.rodar()
         self.assertEqual(self.enviados, [])
+
+
+class TestAmostras(unittest.TestCase):
+    def test_vao_so_para_o_admin_e_identificadas(self):
+        config = carregar_config(
+            {"MODO_TESTE": "1", "EMAIL_DESTINATARIOS": "a@example.org", "EMAIL_ADMIN": "admin@example.org"}
+        )
+        enviados: list[tuple] = []
+        self.assertEqual(enviar_amostras(config, lambda *e: enviados.append(e)), 0)
+        self.assertEqual([e[0] for e in enviados], [("admin@example.org",)] * 5)
+        self.assertTrue(all(e[1].startswith(f"[AMOSTRA {n}/5] ") for n, e in enumerate(enviados, 1)))
 
 
 class TestDisparos(unittest.TestCase):
