@@ -1,0 +1,17 @@
+[Unit]
+Description=Dispara o monitor do COR-Rio no GitHub Actions
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/monitor-cor-disparar
+LoadCredentialEncrypted=github-token:/etc/credstore.encrypted/monitor-cor-github-token
+TimeoutStartSec=60
+# Usuário temporário, sem acesso a dados das outras soluções do servidor.
+DynamicUser=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

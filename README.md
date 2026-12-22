@@ -90,11 +90,23 @@ Entra ID só aceita tokens emitidos pelo GitHub para este repositório na branch
 
 ## Agendamento
 
-O disparo pontual vem de fora do GitHub: um computador com o `gh` autenticado roda,
-a cada 5 minutos, `gh workflow run monitor.yml -R CIT-SME-RJ/monitor-cor-rio`. Hoje é a
-tarefa agendada do Windows "Monitor COR - disparar", no computador do administrador.
-É provisório: só funciona com o usuário logado no Windows. O destino definitivo é um
-servidor sempre ligado. O `cron` do workflow continua como reserva.
+O disparo pontual vem de fora do GitHub: um timer do systemd em um servidor da CIT chama
+o workflow a cada 5 minutos. O `cron` do workflow continua só como reserva.
+
+Os arquivos estão em [`servidor/`](servidor/). Para instalar, ou para trocar o token, copie
+a pasta para o servidor e rode lá:
+
+```bash
+sudo bash instalar.sh
+```
+
+- **Token:** *fine-grained*, com dono `CIT-SME-RJ`, acesso só a este repositório e permissão
+  *Actions: Read and write*. Fica cifrado em `/etc/credstore.encrypted/`.
+- **Vencimento:** com o token vencido, o disparo para sem avisar os destinatários e resta só
+  o `cron`, que atrasa horas. Gere outro antes da data e rode `instalar.sh` de novo.
+- **Conferir no servidor:** `sudo journalctl -u monitor-cor-disparar -n 20`.
+- **Reserva manual:** `scripts/disparar.py`, para uma tarefa agendada do Windows em um
+  computador com o `gh` autenticado.
 
 ## Configuração no Microsoft 365
 
