@@ -11,9 +11,9 @@ estágio: não pode afirmar a causa (chuva, vento, trânsito) nem falar pela Def
 
 from __future__ import annotations
 
-# Enquanto for False, a rede recebe o texto antigo e os novos só saem nas amostras
-# enviadas ao administrador (--amostras).
-TEXTOS_APROVADOS = False
+# Aprovados em 23/12/2026. Com False, a rede volta a receber só o aviso curto da mudança
+# e estes textos saem apenas nas amostras enviadas ao administrador (--amostras).
+TEXTOS_APROVADOS = True
 
 TITULOS = {
     1: "🟢 ⚠️ Cidade do Rio em Estágio 1 (Verde)",

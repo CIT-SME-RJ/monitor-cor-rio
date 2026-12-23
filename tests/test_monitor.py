@@ -98,8 +98,9 @@ class TestMudancas(unittest.TestCase):
     def test_email_de_alta(self):
         m = detectar({"estagio": {"numero": 1}, "calor": {"nivel": 3}}, self.estagio2, self.calor3)
         assunto, corpo = montar_email(m)
-        self.assertEqual(assunto, "⚠️ Rio: Estágio 2")
+        self.assertEqual(assunto, "🟡 ⚠️ Cidade do Rio em Estágio 2 (Amarelo)")
         self.assertIn("A cidade passou do Estágio 1 para o Estágio 2 (16/12/2026 às 14h10).", corpo)
+        self.assertIn("orientamos que as Unidades Escolares", corpo)
         self.assertIn("O que significa cada estágio", corpo)
         self.assertIn("A fonte oficial é o site do COR", corpo)
 
@@ -114,7 +115,13 @@ class TestMudancas(unittest.TestCase):
     def test_email_com_duas_mudancas(self):
         m = detectar({"estagio": {"numero": 1}, "calor": {"nivel": 4}}, self.estagio2, self.calor3)
         assunto, _ = montar_email(m)
+        self.assertEqual(assunto, "🟡 ⚠️ Cidade do Rio em Estágio 2 (Amarelo) | Nível de calor 3")
+
+    def test_aviso_curto_continua_disponivel(self):
+        m = detectar({"estagio": {"numero": 1}, "calor": {"nivel": 4}}, self.estagio2, self.calor3)
+        assunto, corpo = montar_email(m, textos_sme=False)
         self.assertEqual(assunto, "⚠️ Rio: Estágio 2 | Nível de calor 3")
+        self.assertNotIn("Unidades Escolares", corpo)
 
     def test_textos_da_sme_por_estagio(self):
         cores = {1: "Verde", 2: "Amarelo", 3: "Laranja", 4: "Vermelho", 5: "Roxo"}
