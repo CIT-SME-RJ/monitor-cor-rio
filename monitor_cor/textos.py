@@ -1,7 +1,12 @@
 """Orientações da SME às Unidades Escolares para cada estágio operacional.
 
-Textos redigidos pela SME ("Textos Alerta COR - SME"). Não altere a redação sem
-aprovação: ela segue o Protocolo de Prevenção, Proteção e Segurança Escolar.
+Textos redigidos pela SME ("Textos Alerta COR - SME"), com os ajustes pedidos em
+23/12/2026. Não altere a redação sem aprovação: ela segue o Protocolo de Prevenção,
+Proteção e Segurança Escolar.
+
+Nos estágios 2 a 5, a situação repete a definição publicada pelo COR em
+https://cor.rio/estagios-operacionais-da-cidade/. O monitor só sabe o número do
+estágio: não pode afirmar a causa (chuva, vento, trânsito) nem falar pela Defesa Civil.
 """
 
 from __future__ import annotations
@@ -52,15 +57,14 @@ _CONTEUDO: dict[int, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "Defesa Civil e da Secretaria Municipal de Educação.",
             "Caso ainda não tenham feito, cadastrem-se pelo 40199 para receber os alertas da "
             "Defesa Civil.",
-            "Mantenham a rotina escolar sem alterações.",
             _ACOMPANHAR_COR,
         ),
     ),
     2: (
         (
             "A cidade está no Estágio Operacional 2 (Amarelo).",
-            "A Defesa Civil emitiu alerta em decorrência das condições meteorológicas para a "
-            "cidade do Rio nas próximas horas.",
+            "O Centro de Operações Rio (COR) informa que há previsão de mudança na rotina da "
+            "cidade nas próximas horas, ou já há impactos que exigem ações de resposta imediatas.",
         ),
         (
             "Mantenham-se atentas às informações e ajustem a rotina da unidade, caso necessário.",
@@ -78,8 +82,8 @@ _CONTEUDO: dict[int, tuple[tuple[str, ...], tuple[str, ...]]] = {
     3: (
         (
             "A cidade está no Estágio Operacional 3 (Laranja).",
-            "A Defesa Civil informa a ocorrência de impactos na cidade em decorrência das "
-            "condições meteorológicas.",
+            "O Centro de Operações Rio (COR) informa que há impactos na rotina de parte da "
+            "cidade, que exigem ações de resposta integradas.",
         ),
         (
             "Mantenham-se atentas às informações e ajustem a rotina da unidade.",
@@ -97,8 +101,8 @@ _CONTEUDO: dict[int, tuple[tuple[str, ...], tuple[str, ...]]] = {
     4: (
         (
             "A cidade está no Estágio Operacional 4 (Vermelho).",
-            "A Defesa Civil informa a ocorrência de emergências em andamento, com impactos "
-            "significativos na rotina da população.",
+            "O Centro de Operações Rio (COR) informa que há impactos na rotina de grande parte "
+            "da cidade, que exigem ações de resposta complexas e coordenadas.",
         ),
         (
             "Mantenham-se atentas às informações e alterem a rotina da unidade, sempre que "
@@ -122,8 +126,8 @@ _CONTEUDO: dict[int, tuple[tuple[str, ...], tuple[str, ...]]] = {
     5: (
         (
             "A cidade está no Estágio Operacional 5 (Roxo).",
-            "A Defesa Civil informa a ocorrência de situação crítica, com emergências graves em "
-            "andamento e impactos significativos na rotina da população e da cidade.",
+            "O Centro de Operações Rio (COR) informa que há impactos na rotina da cidade que "
+            "superam a capacidade de resposta e exigem recursos extraordinários.",
         ),
         (
             "Mantenham-se atentas às informações e alterem a rotina da unidade.",
@@ -139,18 +143,22 @@ _CONTEUDO: dict[int, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "Havendo condições de segurança, mantenham os alunos, funcionários e responsáveis na "
             "unidade escolar até que seja possível realizar o deslocamento.",
             "Coordenem ações para controle de água e de alimentos.",
-            "Em caso de emergência, acionem os telefones 193 (Corpo de Bombeiros) e 199 (Defesa "
-            "Civil).",
+            "Em caso de emergência, acionem os telefones 193 (Corpo de Bombeiros), 199 (Defesa "
+            "Civil) e 1746 (Prefeitura).",
             _ACOMPANHAR_COR,
         ),
     ),
 }
 
 
-def orientacoes(estagio: int) -> str:
-    """Corpo da mensagem de um estágio, sem o título nem o rodapé."""
+def orientacoes(estagio: int, mudanca: str) -> str:
+    """Corpo da mensagem de um estágio, sem o título nem o rodapé.
+
+    mudanca é a frase com o estágio anterior e o horário, logo após o estágio atual.
+    """
     situacao, itens = _CONTEUDO[estagio]
-    blocos = [f"- {frase}" for frase in situacao]
+    atual, *restante = situacao
+    blocos = [f"- {frase}" for frase in (atual, mudanca, *restante)]
     blocos.append(_PROTOCOLO)
     blocos.extend(f"{n}. {item}" for n, item in enumerate(itens, start=1))
     return "\n\n".join(blocos)

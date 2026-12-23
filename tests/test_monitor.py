@@ -126,6 +126,24 @@ class TestMudancas(unittest.TestCase):
                 self.assertTrue(corpo.startswith(f"- A cidade está no Estágio Operacional {numero} ({cor})."))
                 self.assertIn("A fonte oficial é o site do COR", corpo)
 
+    def test_texto_da_sme_informa_a_mudanca_e_o_horario(self):
+        m = detectar({"estagio": {"numero": 1}}, self.estagio2, self.calor3)
+        _, corpo = montar_email(m, textos_sme=True)
+        self.assertIn("- A cidade passou do Estágio 1 para o Estágio 2 (16/12/2026 às 14h10).", corpo)
+
+    def test_texto_da_sme_nao_afirma_causa_nem_fala_pela_defesa_civil(self):
+        for numero in range(1, 6):
+            with self.subTest(estagio=numero):
+                m = detectar({"estagio": {"numero": 0}}, Estagio(numero, "", None, ""), self.calor3)
+                _, corpo = montar_email(m, textos_sme=True)
+                self.assertNotRegex(corpo, r"A Defesa Civil (emitiu|informa)|meteorológic")
+
+    def test_estagios_4_e_5_trazem_os_mesmos_telefones(self):
+        telefones = "193 (Corpo de Bombeiros), 199 (Defesa Civil) e 1746 (Prefeitura)"
+        for numero in (4, 5):
+            m = detectar({"estagio": {"numero": 3}}, Estagio(numero, "", None, ""), self.calor3)
+            self.assertIn(telefones, montar_email(m, textos_sme=True)[1])
+
     def test_texto_da_sme_junto_com_calor_e_mensagem_do_cor(self):
         m = detectar(
             {"estagio": {"numero": 1}, "calor": {"nivel": 4}}, Estagio(2, "", None, "Evite a orla"), self.calor3
@@ -360,6 +378,7 @@ class TestAmostras(unittest.TestCase):
         self.assertEqual(enviar_amostras(config, lambda *e: enviados.append(e)), 0)
         self.assertEqual([e[0] for e in enviados], [("admin@example.org",)] * 5)
         self.assertTrue(all(e[1].startswith(f"[AMOSTRA {n}/5] ") for n, e in enumerate(enviados, 1)))
+        self.assertTrue(all("são fictícios" in e[2] for e in enviados))
 
 
 class TestDisparos(unittest.TestCase):

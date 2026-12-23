@@ -59,22 +59,29 @@ def formatar_horario(iso: str | None) -> str:
     return momento.astimezone(FUSO_RIO).strftime("%d/%m/%Y às %Hh%M")
 
 
+def _quando(m: Mudanca) -> str:
+    horario = formatar_horario(m.momento)
+    return f" ({horario})" if horario else ""
+
+
+def _passagem_de_estagio(m: Mudanca) -> str:
+    return f"A cidade passou do Estágio {m.anterior} para o Estágio {m.atual}{_quando(m)}."
+
+
 def _orientacoes(m: Mudanca) -> str:
-    texto = textos.orientacoes(m.atual)
+    texto = textos.orientacoes(m.atual, _passagem_de_estagio(m))
     if m.mensagem:
         texto += f"\n\nMensagem do COR: {m.mensagem}"
     return texto
 
 
 def _linha(m: Mudanca) -> str:
-    horario = formatar_horario(m.momento)
-    quando = f" ({horario})" if horario else ""
     if m.tipo == "estagio":
-        texto = f"A cidade passou do Estágio {m.anterior} para o Estágio {m.atual}{quando}."
+        texto = _passagem_de_estagio(m)
         if m.mensagem:
             texto += f"\nMensagem do COR: {m.mensagem}"
         return texto
-    return f"A cidade passou do nível de calor {m.anterior} para o nível {m.atual}{quando}."
+    return f"A cidade passou do nível de calor {m.anterior} para o nível {m.atual}{_quando(m)}."
 
 
 def montar_email(mudancas: list[Mudanca], textos_sme: bool | None = None) -> tuple[str, str]:

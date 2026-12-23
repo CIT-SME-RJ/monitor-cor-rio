@@ -169,7 +169,10 @@ def enviar_amostras(config: Config, enviar_email: EnviarEmail) -> int:
         log.error("Defina EMAIL_ADMIN para usar --amostras.")
         return 2
     for numero in TITULOS:
-        assunto, corpo = montar_email([Mudanca("estagio", 0, numero, None)], textos_sme=True)
+        anterior = numero - 1 or 2
+        exemplo = Mudanca("estagio", anterior, numero, "2026-01-01T15:00:00Z")
+        assunto, corpo = montar_email([exemplo], textos_sme=True)
+        corpo = f"AMOSTRA PARA APROVAÇÃO: o horário e o estágio anterior são fictícios.\n\n{corpo}"
         # O prefixo evita que a amostra seja tomada por um alerta real, se encaminhada.
         enviar_email((config.email_admin,), f"[AMOSTRA {numero}/{len(TITULOS)}] {assunto}", corpo)
     log.info("%d amostras enviadas ao administrador.", len(TITULOS))
